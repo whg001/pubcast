@@ -1,0 +1,30 @@
+{
+  "platform": "bilibili,xiaohongshu,douyin",
+  "account": "default",
+  "title": "{{name}}",
+  "collection_title": "{{name}}",
+  "desc": "视频简介或正文内容",
+  "tag": "AI工具,效率神器",
+  "mode": "draft",
+  "ai_generated": true,
+  "visibility": "public",
+  "tid": 183,
+  "copyright": 1,
+  "titles": {
+    "01": "自定义稿件标题"
+  },
+  "collection_titles": {
+    "01": "自定义合集内标题"
+  },
+  "platforms": {
+    "xiaohongshu": {
+      "title": "不超过20字的小红书标题",
+      "poi": "上海市",
+      "original": true
+    },
+    "douyin": {
+      "title": "不超过30字的抖音标题",
+      "collection_name": "AI工具合集"
+    }
+  }
+}

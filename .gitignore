@@ -1,0 +1,11 @@
+/pubcast
+/pubcast.exe
+.DS_Store
+*.log
+cookie.json
+bilibili.json
+.env
+.env.*
+profiles/
+accounts/
+debug/
