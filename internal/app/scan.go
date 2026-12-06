@@ -8,12 +8,24 @@ import (
 	"sort"
 	"strings"
 
+	"pubcast/internal/article"
 	"pubcast/internal/platform"
 )
 
 var videoExts = map[string]bool{
 	".mp4": true, ".flv": true, ".mkv": true, ".mov": true,
 	".avi": true, ".webm": true, ".m4v": true,
+}
+
+var articleExts = map[string]bool{
+	".md": true, ".markdown": true, ".html": true, ".htm": true,
+}
+
+func isArticleFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	return articleExts[strings.ToLower(filepath.Ext(path))]
 }
 
 var coverExts = []string{".jpg", ".jpeg", ".png", ".bmp", ".webp"}
@@ -52,8 +64,27 @@ func Scan(req UploadRequest, cfg DirConfig) ([]FileJob, error) {
 		}
 		return []FileJob{job}, nil
 	}
+	if req.Dir == "" && (req.Content != "" || req.ContentHTML != "") {
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = "未命名文章"
+		}
+		return []FileJob{{
+			MediaType:       platform.MediaArticle,
+			ContentMarkdown: req.Content,
+			ContentHTML:     req.ContentHTML,
+			Cover:           req.Cover,
+			Title:           title,
+			Author:          req.Author,
+			Digest:          req.Digest,
+			Source:          req.Source,
+			Tags:            platform.SplitTags(req.Tag),
+			Original:        req.Original,
+			Name:            title,
+		}}, nil
+	}
 	if req.Dir == "" {
-		return nil, fmt.Errorf("请指定 dir、file 或 images")
+		return nil, fmt.Errorf("请指定 dir、file、images 或 content")
 	}
 	info, err := os.Stat(req.Dir)
 	if err != nil {
@@ -77,6 +108,7 @@ func Scan(req UploadRequest, cfg DirConfig) ([]FileJob, error) {
 	}
 
 	var jobs []FileJob
+	var articleJobs []FileJob
 	var images []string
 	for _, entry := range entries {
 		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
@@ -88,6 +120,14 @@ func Scan(req UploadRequest, cfg DirConfig) ([]FileJob, error) {
 		ext := strings.ToLower(filepath.Ext(entry.Name()))
 		if imageExtSet[ext] {
 			images = append(images, filepath.Join(req.Dir, entry.Name()))
+			continue
+		}
+		if articleExts[ext] {
+			job, err := jobFromFile(filepath.Join(req.Dir, entry.Name()), coverDir, req, cfg)
+			if err == nil {
+				articleJobs = append(articleJobs, job)
+			}
+			continue
 		}
 		if !videoExts[ext] {
 			continue
@@ -99,6 +139,18 @@ func Scan(req UploadRequest, cfg DirConfig) ([]FileJob, error) {
 			Cover:     findCover(coverDir, name),
 			Name:      name,
 		})
+	}
+
+	// Article batch if explicitly requested, or directory has articles and no videos (and not explicitly images).
+	if req.MediaType == string(platform.MediaArticle) || (len(jobs) == 0 && len(articleJobs) > 0 && req.MediaType != string(platform.MediaImages)) {
+		if len(articleJobs) == 0 {
+			return nil, fmt.Errorf("目录中没有可发布的文章文件 (.md/.html): %s", req.Dir)
+		}
+		sort.Slice(articleJobs, func(i, j int) bool { return articleJobs[i].Name < articleJobs[j].Name })
+		if req.Limit > 0 && len(articleJobs) > req.Limit {
+			articleJobs = articleJobs[:req.Limit]
+		}
+		return articleJobs, nil
 	}
 
 	// If explicitly requesting images, or directory contains only images and no videos, package as one image-note job.
@@ -174,6 +226,21 @@ func MergeDirConfig(req UploadRequest, cfg DirConfig) UploadRequest {
 	if req.Title == "" {
 		req.Title = cfg.Title
 	}
+	if req.Author == "" {
+		req.Author = cfg.Author
+	}
+	if req.Digest == "" {
+		req.Digest = cfg.Digest
+	}
+	if req.Theme == "" {
+		req.Theme = cfg.Theme
+	}
+	if req.Content == "" {
+		req.Content = cfg.Content
+	}
+	if req.ContentHTML == "" {
+		req.ContentHTML = cfg.ContentHTML
+	}
 	if req.CollectionTitle == "" {
 		req.CollectionTitle = cfg.CollectionTitle
 	}
@@ -245,6 +312,21 @@ func applyPlatformOverride(req UploadRequest, cfg DirConfig, platformName string
 	if ov.Title != "" {
 		req.Title = ov.Title
 	}
+	if ov.Author != "" {
+		req.Author = ov.Author
+	}
+	if ov.Digest != "" {
+		req.Digest = ov.Digest
+	}
+	if ov.Theme != "" {
+		req.Theme = ov.Theme
+	}
+	if ov.Content != "" {
+		req.Content = ov.Content
+	}
+	if ov.ContentHTML != "" {
+		req.ContentHTML = ov.ContentHTML
+	}
 	if ov.Desc != "" {
 		req.Desc = ov.Desc
 	}
@@ -302,7 +384,7 @@ func jobFromFile(filePath, coverDir string, req UploadRequest, cfg DirConfig) (F
 		return FileJob{}, fmt.Errorf("文件不存在: %w", err)
 	}
 	if info.IsDir() {
-		return FileJob{}, fmt.Errorf("file 必须是视频或图片文件: %s", filePath)
+		return FileJob{}, fmt.Errorf("file 必须是视频、图片或文章文件: %s", filePath)
 	}
 	ext := strings.ToLower(filepath.Ext(info.Name()))
 	name := strings.TrimSuffix(info.Name(), filepath.Ext(info.Name()))
@@ -313,6 +395,37 @@ func jobFromFile(filePath, coverDir string, req UploadRequest, cfg DirConfig) (F
 			MediaType: platform.MediaImages,
 			Images:    []string{filePath},
 			Title:     title,
+			Name:      name,
+		}, nil
+	}
+	if articleExts[ext] {
+		if coverDir == "" {
+			coverDir = filepath.Dir(filePath)
+		}
+		art, err := article.ParseFile(filePath)
+		if err != nil {
+			return FileJob{}, err
+		}
+		resolvedTitle := resolveArticleTitle(req.Title, cfg.Titles, name, art.Meta.Title)
+		cover := art.Meta.Cover
+		if dirCover := findCover(coverDir, name); dirCover != "" {
+			if cover == "" || (len(art.LocalImages) > 0 && cover == art.LocalImages[0]) {
+				cover = dirCover
+			}
+		}
+		if req.Cover != "" {
+			cover = req.Cover
+		}
+		return FileJob{
+			MediaType: platform.MediaArticle,
+			Article:   filePath,
+			Cover:     cover,
+			Title:     resolvedTitle,
+			Author:    art.Meta.Author,
+			Digest:    art.Meta.Digest,
+			Source:    art.Meta.Source,
+			Tags:      art.Meta.Tags,
+			Original:  art.Meta.Original,
 			Name:      name,
 		}, nil
 	}
@@ -334,6 +447,24 @@ func jobFromFile(filePath, coverDir string, req UploadRequest, cfg DirConfig) (F
 		CollectionTitle: colTitle,
 		Name:            name,
 	}, nil
+}
+
+func resolveArticleTitle(template string, table map[string]string, name, metaTitle string) string {
+	if table != nil {
+		if v, ok := table[name]; ok && v != "" {
+			return v
+		}
+	}
+	if template != "" {
+		if strings.Contains(template, "{{name}}") {
+			return strings.ReplaceAll(template, "{{name}}", name)
+		}
+		return template
+	}
+	if metaTitle != "" {
+		return metaTitle
+	}
+	return name
 }
 
 func resolveTitle(template string, table map[string]string, name string, single bool) string {

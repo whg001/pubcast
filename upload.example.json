@@ -25,6 +25,14 @@
     "douyin": {
       "title": "不超过30字的抖音标题",
       "collection_name": "AI工具合集"
+    },
+    "wechat": {
+      "title": "不超过64字的公众号文章标题",
+      "author": "作者名",
+      "digest": "不超过120字的文章摘要",
+      "theme": "tech",
+      "original": true,
+      "mode": "draft"
     }
   }
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -34,6 +35,7 @@ type SubmitInput struct {
 	DTime           int64
 	CollectionID    int64
 	CollectionTitle string
+	SubmitAPI       string // auto(默认先web后app) | web | app
 }
 
 type SubmitResult struct {
@@ -79,6 +81,102 @@ func (c *Client) Submit(in SubmitInput) (*SubmitResult, error) {
 	if in.Copyright == 0 {
 		in.Copyright = 1
 	}
+
+	var result *SubmitResult
+	switch resolveSubmitAPI(in.SubmitAPI) {
+	case "app":
+		result, err = c.submitViaApp(in, biliName, pre.BizId, coverURL)
+	case "web":
+		result, err = c.submitViaWeb(in, biliName, pre.BizId, coverURL)
+	default:
+		result, err = c.submitViaWeb(in, biliName, pre.BizId, coverURL)
+		if err != nil {
+			log.Printf("[bilibili] web 接口提交失败 (%v)，回退历史 app 接口重试...", err)
+			result, err = c.submitViaApp(in, biliName, pre.BizId, coverURL)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if in.CollectionID != 0 {
+		title := in.CollectionTitle
+		if title == "" {
+			title = in.Title
+		}
+		if err := c.AddToCollection(in.CollectionID, int64(result.Aid), result.Cid, title); err != nil {
+			return result, err
+		}
+	}
+	return result, nil
+}
+
+func resolveSubmitAPI(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "app":
+		return "app"
+	case "web":
+		return "web"
+	default:
+		return "auto"
+	}
+}
+
+func (c *Client) submitViaWeb(in SubmitInput, biliName string, cid int64, coverURL string) (*SubmitResult, error) {
+	addreq := map[string]any{
+		"copyright":          in.Copyright,
+		"cover":              coverURL,
+		"title":              in.Title,
+		"tid":                in.Tid,
+		"tag":                in.Tag,
+		"desc_format_id":     9999,
+		"desc":               in.Desc,
+		"dynamic":            "",
+		"interactive":        0,
+		"videos": []map[string]any{{
+			"filename": biliName,
+			"title":    path.Base(in.VideoPath),
+			"desc":     "",
+			"cid":      cid,
+		}},
+		"act_reserve_create": 0,
+		"no_disturbance":     in.NoDisturbance,
+		"no_reprint":         0,
+		"subtitle":           map[string]any{"open": 0, "lan": ""},
+		"dolby":              0,
+		"lossless_music":     0,
+		"web_os":             1,
+		"csrf":               c.csrf,
+		"dtime":              in.DTime,
+	}
+	if in.Source != "" {
+		addreq["source"] = in.Source
+	}
+	resp, err := c.http.R().
+		SetHeaders(map[string]string{
+			"Origin":  "https://member.bilibili.com",
+			"Referer": "https://member.bilibili.com/platform/upload/video/frame",
+		}).
+		SetQueryParams(map[string]string{
+			"t":    strconv.FormatInt(time.Now().UnixMilli(), 10),
+			"csrf": c.csrf,
+		}).
+		SetBodyJsonMarshal(addreq).
+		Post("https://member.bilibili.com/x/vu/web/add/v3")
+	if err != nil {
+		return nil, err
+	}
+	parsed := gjson.ParseBytes(resp.Bytes())
+	if parsed.Get("code").Int() != 0 {
+		return nil, fmt.Errorf("网页投稿失败(code=%d): %s", parsed.Get("code").Int(), parsed.Get("message").String())
+	}
+	return &SubmitResult{
+		Aid:  int(parsed.Get("data.aid").Int()),
+		Bvid: parsed.Get("data.bvid").String(),
+		Cid:  cid,
+	}, nil
+}
+
+func (c *Client) submitViaApp(in SubmitInput, biliName string, cid int64, coverURL string) (*SubmitResult, error) {
 	addreq := map[string]any{
 		"copyright":      in.Copyright,
 		"cover":          coverURL,
@@ -93,7 +191,7 @@ func (c *Client) Submit(in SubmitInput) (*SubmitResult, error) {
 			"filename": biliName,
 			"title":    path.Base(in.VideoPath),
 			"desc":     "",
-			"cid":      pre.BizId,
+			"cid":      cid,
 		}},
 		"act_reserve_create": 0,
 		"no_disturbance":     in.NoDisturbance,
@@ -133,23 +231,13 @@ func (c *Client) Submit(in SubmitInput) (*SubmitResult, error) {
 	}
 	parsed := gjson.ParseBytes(resp.Bytes())
 	if parsed.Get("code").Int() != 0 {
-		return nil, fmt.Errorf("投稿失败: %s", parsed.Get("message").String())
+		return nil, fmt.Errorf("投稿失败(code=%d): %s", parsed.Get("code").Int(), parsed.Get("message").String())
 	}
-	result := &SubmitResult{
+	return &SubmitResult{
 		Aid:  int(parsed.Get("data.aid").Int()),
 		Bvid: parsed.Get("data.bvid").String(),
-		Cid:  pre.BizId,
-	}
-	if in.CollectionID != 0 {
-		title := in.CollectionTitle
-		if title == "" {
-			title = in.Title
-		}
-		if err := c.AddToCollection(in.CollectionID, int64(result.Aid), result.Cid, title); err != nil {
-			return result, err
-		}
-	}
-	return result, nil
+		Cid:  cid,
+	}, nil
 }
 
 func (c *Client) preupload(name string, size int64) (*preUpInfo, error) {

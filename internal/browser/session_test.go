@@ -71,3 +71,48 @@ func TestOpenStealthFindFirstAndDebugScreenshot(t *testing.T) {
 		t.Fatalf("persistent ProfileDir was deleted on Close: %v", err)
 	}
 }
+
+func TestCleanStaleSingletonLocks(t *testing.T) {
+	dir := t.TempDir()
+	// 1. Dead PID symlink should be cleaned up automatically.
+	lockPath := dir + "/SingletonLock"
+	if err := os.Symlink("test-host-999999", lockPath); err != nil {
+		t.Fatalf("symlink failed: %v", err)
+	}
+	if err := os.Symlink("cookie", dir+"/SingletonCookie"); err != nil {
+		t.Fatalf("symlink failed: %v", err)
+	}
+	cleanStaleSingletonLocks(dir)
+	if _, err := os.Lstat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("expected stale SingletonLock to be removed, err=%v", err)
+	}
+	if _, err := os.Lstat(dir + "/SingletonCookie"); !os.IsNotExist(err) {
+		t.Fatalf("expected stale SingletonCookie to be removed, err=%v", err)
+	}
+
+	// 2. Alive PID (current test process) must NOT be removed.
+	liveTarget := "test-host-" + string([]byte(time.Now().Format("")))
+	_ = liveTarget
+	liveLock := dir + "/SingletonLock"
+	if err := os.Symlink("test-host-"+strconvItoa(os.Getpid()), liveLock); err != nil {
+		t.Fatalf("symlink failed: %v", err)
+	}
+	cleanStaleSingletonLocks(dir)
+	if _, err := os.Lstat(liveLock); err != nil {
+		t.Fatalf("expected live SingletonLock to be preserved, err=%v", err)
+	}
+}
+
+func strconvItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

@@ -10,11 +10,12 @@ import (
 	_ "pubcast/internal/bilibili"
 	_ "pubcast/internal/douyin"
 	"pubcast/internal/platform"
+	_ "pubcast/internal/wechat"
 	_ "pubcast/internal/xiaohongshu"
 )
 
 func SupportedPlatforms() []string {
-	return []string{platform.Bilibili, platform.Xiaohongshu, platform.Douyin}
+	return []string{platform.Bilibili, platform.Xiaohongshu, platform.Douyin, platform.Wechat}
 }
 
 func Login(platformName, accountName, cookie, cdpURL, proxy string) error {
@@ -216,11 +217,18 @@ func Upload(req UploadRequest) (resp UploadResponse) {
 		}
 		acc := ResolveAccount(p, pReq.Account, pReq.Cookie, pReq.CDPURL, pReq.Proxy, pReq.Headless, pReq.Threads)
 
-		for i, job := range pJobs {
-			draft, err := buildDraft(pReq, job)
+		for _, job := range pJobs {
+			draft, err := buildDraft(p, acc.Name, pReq, job)
 			fileLabel := job.Video
 			if fileLabel == "" && len(job.Images) > 0 {
 				fileLabel = strings.Join(job.Images, ",")
+			}
+			if fileLabel == "" {
+				if job.Article != "" {
+					fileLabel = job.Article
+				} else if job.ContentMarkdown != "" || job.ContentHTML != "" {
+					fileLabel = "inline-article"
+				}
 			}
 			item := FileResult{
 				Platform: p,
@@ -251,6 +259,8 @@ func Upload(req UploadRequest) (resp UploadResponse) {
 				continue
 			}
 
+			waitPublishCooldown(p, acc.Name, pReq.IntervalSeconds)
+
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 			pubRes, pubErr := adapter.Publish(ctx, acc, draft)
 			cancel()
@@ -272,15 +282,23 @@ func Upload(req UploadRequest) (resp UploadResponse) {
 			if pubErr != nil {
 				item.Error = pubErr.Error()
 				resp.Failed++
+				resp.Results = append(resp.Results, item)
+				if isRateLimitError(pubErr) {
+					log.Printf("[%s] 检测到频控/风控错误，触发熔断停止后续上传", p)
+					break
+				}
+				continue
 			} else {
 				resp.Success++
-				log.Printf("[%s] 发布成功 (%s): %s %s", p, item.Mode, item.Title, item.URL)
+				recordPublishTime(p, acc.Name, time.Now())
+				if draft.ScheduleTime != nil {
+					recordScheduleTime(p, acc.Name, *draft.ScheduleTime)
+					log.Printf("[%s] 定时发布已排期 (%s): %s %s", p, draft.ScheduleTime.Format("2006-01-02 15:04"), item.Title, item.URL)
+				} else {
+					log.Printf("[%s] 发布成功 (%s): %s %s", p, item.Mode, item.Title, item.URL)
+				}
 			}
 			resp.Results = append(resp.Results, item)
-
-			if pReq.IntervalSeconds > 0 && i < len(pJobs)-1 && item.Error == "" {
-				time.Sleep(time.Duration(pReq.IntervalSeconds) * time.Second)
-			}
 		}
 	}
 
@@ -302,7 +320,7 @@ func prepare(req UploadRequest) (UploadRequest, DirConfig, error) {
 	return req, cfg, nil
 }
 
-func buildDraft(req UploadRequest, job FileJob) (platform.Draft, error) {
+func buildDraft(platformName, accountName string, req UploadRequest, job FileJob) (platform.Draft, error) {
 	var sched *time.Time
 	if req.ScheduleTime != "" {
 		t, err := parseScheduleTime(req.ScheduleTime)
@@ -323,9 +341,15 @@ func buildDraft(req UploadRequest, job FileJob) (platform.Draft, error) {
 			mode = platform.ModePublish
 		}
 	}
+	if mode == platform.ModeSchedule && sched == nil {
+		t := nextAutoScheduleTime(platformName, accountName, time.Now())
+		sched = &t
+	}
 	mediaType := job.MediaType
 	if mediaType == "" {
-		if len(job.Images) > 0 && job.Video == "" {
+		if job.Article != "" || job.ContentMarkdown != "" || job.ContentHTML != "" {
+			mediaType = platform.MediaArticle
+		} else if len(job.Images) > 0 && job.Video == "" {
 			mediaType = platform.MediaImages
 		} else {
 			mediaType = platform.MediaVideo
@@ -337,28 +361,64 @@ func buildDraft(req UploadRequest, job FileJob) (platform.Draft, error) {
 		coverPath = req.Cover
 	}
 
+	author := strings.TrimSpace(req.Author)
+	if author == "" {
+		author = job.Author
+	}
+	digest := strings.TrimSpace(req.Digest)
+	if digest == "" && mediaType == platform.MediaArticle && strings.TrimSpace(req.Desc) != "" {
+		digest = strings.ReplaceAll(req.Desc, "{{name}}", job.Name)
+	}
+	if digest == "" {
+		digest = job.Digest
+	}
+	source := strings.TrimSpace(req.Source)
+	if source == "" {
+		source = job.Source
+	}
+	original := req.Original || job.Original
+	tags := platform.SplitTags(req.Tag)
+	if len(tags) == 0 && len(job.Tags) > 0 {
+		tags = job.Tags
+	}
+	contentMD := job.ContentMarkdown
+	if req.Content != "" {
+		contentMD = req.Content
+	}
+	contentHTML := job.ContentHTML
+	if req.ContentHTML != "" {
+		contentHTML = req.ContentHTML
+	}
+
 	return platform.Draft{
 		MediaType:       mediaType,
 		VideoPath:       job.Video,
 		Images:          job.Images,
+		ArticlePath:     job.Article,
+		ContentMarkdown: contentMD,
+		ContentHTML:     contentHTML,
 		CoverPath:       coverPath,
 		CoverVertical:   req.CoverVertical,
 		Title:           job.Title,
+		Author:          author,
+		Digest:          digest,
+		Theme:           req.Theme,
 		Desc:            strings.ReplaceAll(req.Desc, "{{name}}", job.Name),
-		Tags:            platform.SplitTags(req.Tag),
+		Tags:            tags,
 		Mode:            mode,
 		ScheduleTime:    sched,
 		Visibility:      platform.Visibility(strings.ToLower(strings.TrimSpace(req.Visibility))),
 		AIGenerated:     req.AIGenerated,
-		Original:        req.Original,
+		Original:        original,
 		POI:             req.POI,
 		CollectionID:    req.CollectionID,
 		CollectionName:  req.CollectionName,
 		CollectionTitle: job.CollectionTitle,
 		Tid:             req.Tid,
 		Copyright:       req.Copyright,
-		Source:          req.Source,
+		Source:          source,
 		NoDisturbance:   req.NoDisturbance,
+		SubmitAPI:       req.SubmitAPI,
 	}, nil
 }
 

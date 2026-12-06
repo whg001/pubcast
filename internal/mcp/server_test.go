@@ -40,4 +40,21 @@ func TestMCPStdioLifecycleAndDryRun(t *testing.T) {
 	if res["isError"] != false {
 		t.Fatalf("expected dry_run publish_content to succeed, got: %v", res)
 	}
+
+	// Also verify wechat + Markdown article dry_run via MCP.
+	mdPath := filepath.Join(dir, "wechat-note.md")
+	_ = os.WriteFile(mdPath, []byte("---\ntitle: MCP公众号测试\nauthor: 测试作者\n---\n\n正文内容\n"), 0o644)
+	wxReq := `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"publish_content","arguments":{"platform":"wechat","file":"` + filepath.ToSlash(mdPath) + `","mode":"draft","dry_run":true}}}`
+	var wxOut bytes.Buffer
+	if err := ServeStdio(strings.NewReader(wxReq+"\n"), &wxOut); err != nil {
+		t.Fatalf("ServeStdio wechat failed: %v", err)
+	}
+	var wxResp map[string]any
+	if err := json.Unmarshal(wxOut.Bytes(), &wxResp); err != nil {
+		t.Fatalf("unmarshal wechat resp failed: %v", err)
+	}
+	wxRes := wxResp["result"].(map[string]any)
+	if wxRes["isError"] != false {
+		t.Fatalf("expected wechat dry_run publish_content to succeed, got: %v", wxRes)
+	}
 }

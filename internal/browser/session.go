@@ -12,7 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -75,6 +77,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		if err := os.MkdirAll(opts.ProfileDir, 0o755); err != nil {
 			return nil, fmt.Errorf("创建浏览器 Profile 目录失败: %w", err)
 		}
+		cleanStaleSingletonLocks(opts.ProfileDir)
 		l = l.UserDataDir(opts.ProfileDir)
 	}
 	if opts.Proxy != "" {
@@ -99,6 +102,37 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		persistent: opts.ProfileDir != "",
 		debugDir:   opts.DebugDir,
 	}, nil
+}
+
+// cleanStaleSingletonLocks removes leftover Chrome SingletonLock/Cookie/Socket symlinks
+// when the recorded PID is no longer alive (e.g. after Ctrl+C or a crashed run).
+func cleanStaleSingletonLocks(profileDir string) {
+	lockPath := filepath.Join(profileDir, "SingletonLock")
+	target, err := os.Readlink(lockPath)
+	if err != nil {
+		// If it's a regular file (not symlink) or doesn't exist, leave non-existent alone.
+		if os.IsNotExist(err) {
+			return
+		}
+	} else if dash := strings.LastIndex(target, "-"); dash >= 0 {
+		if pid, parseErr := strconv.Atoi(target[dash+1:]); parseErr == nil && pid > 0 {
+			if isProcessAlive(pid) {
+				return
+			}
+			log.Printf("[browser] 检测到过期 SingletonLock (pid=%d 已退出)，已自动清理", pid)
+		}
+	}
+	for _, name := range []string{"SingletonLock", "SingletonCookie", "SingletonSocket"} {
+		_ = os.Remove(filepath.Join(profileDir, name))
+	}
+}
+
+func isProcessAlive(pid int) bool {
+	if runtime.GOOS == "windows" {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // Close closes the browser only if this Session launched it (never kills user's CDP Chrome).
@@ -130,6 +164,20 @@ func (s *Session) NewStealthPage(url string) (*rod.Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("创建浏览器标签页失败: %w", err)
 	}
+	return s.initPage(page, url)
+}
+
+// NewPage opens a standard tab without legacy stealth JS injection (for sites like mp.weixin.qq.com
+// where go-rod/stealth breaks page rendering while --disable-blink-features=AutomationControlled suffices).
+func (s *Session) NewPage(url string) (*rod.Page, error) {
+	page, err := s.Browser.Page(proto.TargetCreateTarget{URL: ""})
+	if err != nil {
+		return nil, fmt.Errorf("创建浏览器标签页失败: %w", err)
+	}
+	return s.initPage(page, url)
+}
+
+func (s *Session) initPage(page *rod.Page, url string) (*rod.Page, error) {
 	_ = page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{
 		Width:             1440,
 		Height:            900,

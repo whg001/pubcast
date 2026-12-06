@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/imroc/req/v3"
 	"github.com/tidwall/gjson"
@@ -50,7 +51,7 @@ func Open(cookiePath string, threads int) (*Client, error) {
 	if cookie == "" {
 		return nil, fmt.Errorf("账号文件里没有 cookie")
 	}
-	httpClient := req.C().SetCommonHeaders(map[string]string{
+	httpClient := req.C().SetTimeout(90 * time.Second).SetCommonHeaders(map[string]string{
 		"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
 		"cookie":     cookie,
 		"Connection": "keep-alive",
@@ -64,7 +65,7 @@ func Open(cookiePath string, threads int) (*Client, error) {
 		return nil, fmt.Errorf("账号已失效，请重新 login")
 	}
 	if threads <= 0 {
-		threads = 10
+		threads = 4
 	}
 	return &Client{
 		CookiePath:  cookiePath,

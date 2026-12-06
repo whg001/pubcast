@@ -6,19 +6,22 @@ const (
 	PlatformBilibili    = platform.Bilibili
 	PlatformXiaohongshu = platform.Xiaohongshu
 	PlatformDouyin      = platform.Douyin
+	PlatformWechat      = platform.Wechat
 	DefaultTid          = int64(183)
 	DefaultTag          = "影视剪辑"
-	DefaultThreads      = 10
+	DefaultThreads      = 4
 	DefaultListen       = "127.0.0.1:8787"
 )
 
 type UploadRequest struct {
-	Platform        string   `json:"platform,omitempty"` // single or comma-separated: bilibili,xiaohongshu,douyin
+	Platform        string   `json:"platform,omitempty"` // single or comma-separated: bilibili,xiaohongshu,douyin,wechat
 	Account         string   `json:"account,omitempty"`  // multi-account name, default "default"
 	Dir             string   `json:"dir,omitempty"`
 	File            string   `json:"file,omitempty"`
 	Images          []string `json:"images,omitempty"`
-	MediaType       string   `json:"media_type,omitempty"` // video | images (auto-detected if empty)
+	MediaType       string   `json:"media_type,omitempty"` // video | images | article (auto-detected if empty)
+	Content         string   `json:"content,omitempty"`
+	ContentHTML     string   `json:"content_html,omitempty"`
 	Cover           string   `json:"cover,omitempty"`          // explicit cover image path
 	CoverVertical   string   `json:"cover_vertical,omitempty"` // optional vertical cover (e.g. Douyin 3:4 vertical cover)
 	CoverDir        string   `json:"cover_dir,omitempty"`
@@ -27,6 +30,9 @@ type UploadRequest struct {
 	Proxy           string   `json:"proxy,omitempty"`
 	Headless        bool     `json:"headless,omitempty"`
 	Title           string   `json:"title,omitempty"`
+	Author          string   `json:"author,omitempty"`
+	Digest          string   `json:"digest,omitempty"`
+	Theme           string   `json:"theme,omitempty"`
 	Desc            string   `json:"desc,omitempty"`
 	Tag             string   `json:"tag,omitempty"`
 	Mode            string   `json:"mode,omitempty"`          // publish | schedule | draft
@@ -42,6 +48,7 @@ type UploadRequest struct {
 	CollectionName  string   `json:"collection_name,omitempty"`
 	CollectionTitle string   `json:"collection_title,omitempty"`
 	NoDisturbance   int64    `json:"no_disturbance,omitempty"`
+	SubmitAPI       string   `json:"submit_api,omitempty"` // B 站提交接口: auto | web | app
 	DTime           int64    `json:"dtime,omitempty"`
 	Threads         int      `json:"threads,omitempty"`
 	Limit           int      `json:"limit,omitempty"`
@@ -53,6 +60,11 @@ type PlatformOverride struct {
 	Account         string `json:"account,omitempty"`
 	Cover           string `json:"cover,omitempty"`
 	Title           string `json:"title,omitempty"`
+	Author          string `json:"author,omitempty"`
+	Digest          string `json:"digest,omitempty"`
+	Theme           string `json:"theme,omitempty"`
+	Content         string `json:"content,omitempty"`
+	ContentHTML     string `json:"content_html,omitempty"`
 	Desc            string `json:"desc,omitempty"`
 	Tag             string `json:"tag,omitempty"`
 	Mode            string `json:"mode,omitempty"`
@@ -68,6 +80,7 @@ type PlatformOverride struct {
 	CollectionName  string `json:"collection_name,omitempty"`
 	CollectionTitle string `json:"collection_title,omitempty"`
 	NoDisturbance   int64  `json:"no_disturbance,omitempty"`
+	SubmitAPI       string `json:"submit_api,omitempty"`
 	Cookie          string `json:"cookie,omitempty"`
 }
 
@@ -75,8 +88,16 @@ type FileJob struct {
 	MediaType       platform.MediaType `json:"media_type,omitempty"`
 	Video           string             `json:"video,omitempty"`
 	Images          []string           `json:"images,omitempty"`
+	Article         string             `json:"article,omitempty"`
+	ContentMarkdown string             `json:"content_markdown,omitempty"`
+	ContentHTML     string             `json:"content_html,omitempty"`
 	Cover           string             `json:"cover,omitempty"`
 	Title           string             `json:"title"`
+	Author          string             `json:"author,omitempty"`
+	Digest          string             `json:"digest,omitempty"`
+	Source          string             `json:"source,omitempty"`
+	Tags            []string           `json:"tags,omitempty"`
+	Original        bool               `json:"original,omitempty"`
 	CollectionTitle string             `json:"collection_title,omitempty"`
 	Name            string             `json:"name"`
 }
@@ -150,6 +171,11 @@ type DirConfig struct {
 	Account          string                      `json:"account,omitempty"`
 	MediaType        string                      `json:"media_type,omitempty"`
 	Title            string                      `json:"title,omitempty"`
+	Author           string                      `json:"author,omitempty"`
+	Digest           string                      `json:"digest,omitempty"`
+	Theme            string                      `json:"theme,omitempty"`
+	Content          string                      `json:"content,omitempty"`
+	ContentHTML      string                      `json:"content_html,omitempty"`
 	CollectionTitle  string                      `json:"collection_title,omitempty"`
 	Desc             string                      `json:"desc,omitempty"`
 	Tag              string                      `json:"tag,omitempty"`
@@ -189,7 +215,7 @@ func applyDefaults(req *UploadRequest) {
 	if req.Tid == 0 {
 		req.Tid = DefaultTid
 	}
-	if req.Tag == "" {
+	if req.Tag == "" && shouldApplyDefaultTag(*req) {
 		req.Tag = DefaultTag
 	}
 	if req.Copyright == 0 {
@@ -198,4 +224,17 @@ func applyDefaults(req *UploadRequest) {
 	if req.Threads <= 0 {
 		req.Threads = DefaultThreads
 	}
+}
+
+func shouldApplyDefaultTag(req UploadRequest) bool {
+	if req.MediaType == string(platform.MediaArticle) || req.Content != "" || req.ContentHTML != "" || isArticleFile(req.File) {
+		return false
+	}
+	targets := platform.ParseList(req.Platform)
+	for _, t := range targets {
+		if t == PlatformBilibili {
+			return true
+		}
+	}
+	return false
 }

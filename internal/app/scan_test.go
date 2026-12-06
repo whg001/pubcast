@@ -101,3 +101,54 @@ func TestScanImagesDirAndMultiPlatformDryRun(t *testing.T) {
 		t.Fatalf("expected douyin override title, got %q", resp.Results[1].Title)
 	}
 }
+
+func TestScanMarkdownArticleAndWechatDryRun(t *testing.T) {
+	dir := t.TempDir()
+	mdPath := filepath.Join(dir, "2026-12-05-agent-notes.md")
+	coverPath := filepath.Join(dir, "2026-12-05-agent-notes.jpg")
+	mustWrite(t, coverPath, []byte("cover"))
+	mustWrite(t, mdPath, []byte(`---
+title: 外网好文精读：构建可靠 Agent
+author: 测试作者
+source: https://example.com/article
+tags: [AI, 读书笔记]
+original: true
+---
+
+### 自我总结
+
+这是一篇测试读书笔记，验证扫描与公众号 dry-run。
+`))
+
+	prevResp := Preview(UploadRequest{Platform: PlatformWechat, File: mdPath})
+	if !prevResp.OK || len(prevResp.Jobs) != 1 {
+		t.Fatalf("preview failed: %+v", prevResp)
+	}
+	job := prevResp.Jobs[0]
+	if job.Title != "外网好文精读：构建可靠 Agent" || job.Cover != coverPath || job.Author != "测试作者" || job.Source != "https://example.com/article" {
+		t.Fatalf("unexpected article job: %+v", job)
+	}
+
+	// Directory scan should pick up .md articles instead of treating the single cover jpg as an image note.
+	dirResp := Upload(UploadRequest{
+		Platform: PlatformWechat,
+		Dir:      dir,
+		Mode:     "draft",
+		DryRun:   true,
+	})
+	if !dirResp.OK || dirResp.Total != 1 || dirResp.Success != 1 || dirResp.Results[0].Platform != PlatformWechat {
+		t.Fatalf("wechat dir dry-run failed: %+v", dirResp)
+	}
+
+	// Inline Markdown dry-run without file or dir.
+	inlineResp := Upload(UploadRequest{
+		Platform: PlatformWechat,
+		Title:    "内联学习笔记",
+		Content:  "## 核心收获\n\n这是通过内联 Markdown 发布的测试。",
+		Mode:     "draft",
+		DryRun:   true,
+	})
+	if !inlineResp.OK || inlineResp.Success != 1 || inlineResp.Results[0].File != "inline-article" {
+		t.Fatalf("wechat inline dry-run failed: %+v", inlineResp)
+	}
+}

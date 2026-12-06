@@ -108,6 +108,7 @@ func (a *Adapter) Publish(_ context.Context, acc platform.Account, draft platfor
 		DTime:           dtime,
 		CollectionID:    draft.CollectionID,
 		CollectionTitle: draft.CollectionTitle,
+		SubmitAPI:       draft.SubmitAPI,
 	})
 	out := &platform.PublishResult{
 		Platform: platform.Bilibili,

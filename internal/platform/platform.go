@@ -12,13 +12,15 @@ const (
 	Bilibili    = "bilibili"
 	Xiaohongshu = "xiaohongshu"
 	Douyin      = "douyin"
+	Wechat      = "wechat"
 )
 
 type MediaType string
 
 const (
-	MediaVideo  MediaType = "video"
-	MediaImages MediaType = "images"
+	MediaVideo   MediaType = "video"
+	MediaImages  MediaType = "images"
+	MediaArticle MediaType = "article"
 )
 
 type PublishMode string
@@ -64,9 +66,15 @@ type Draft struct {
 	MediaType       MediaType   `json:"media_type"`
 	VideoPath       string      `json:"video_path,omitempty"`
 	Images          []string    `json:"images,omitempty"`
+	ArticlePath     string      `json:"article_path,omitempty"`
+	ContentMarkdown string      `json:"content_markdown,omitempty"`
+	ContentHTML     string      `json:"content_html,omitempty"`
 	CoverPath       string      `json:"cover_path,omitempty"`
 	CoverVertical   string      `json:"cover_vertical,omitempty"`
 	Title           string      `json:"title"`
+	Author          string      `json:"author,omitempty"`
+	Digest          string      `json:"digest,omitempty"`
+	Theme           string      `json:"theme,omitempty"`
 	Desc            string      `json:"desc,omitempty"`
 	Tags            []string    `json:"tags,omitempty"`
 	Mode            PublishMode `json:"mode,omitempty"`
@@ -84,6 +92,7 @@ type Draft struct {
 	Copyright     int64  `json:"copyright,omitempty"`
 	Source        string `json:"source,omitempty"`
 	NoDisturbance int64  `json:"no_disturbance,omitempty"`
+	SubmitAPI     string `json:"submit_api,omitempty"` // Bilibili submit endpoint: auto | web | app
 	AllowComment  *bool  `json:"allow_comment,omitempty"`
 	AllowSave     *bool  `json:"allow_save,omitempty"`
 	DeclareSelf   string `json:"declare_self,omitempty"`
@@ -149,6 +158,8 @@ func Normalize(name string) string {
 		return Xiaohongshu
 	case "dy", "douyin", "抖音":
 		return Douyin
+	case "wx", "mp", "wechat", "wechat_mp", "weixin", "公众号", "微信公众号":
+		return Wechat
 	default:
 		return strings.ToLower(strings.TrimSpace(name))
 	}
