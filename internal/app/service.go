@@ -8,6 +8,7 @@ import (
 	"time"
 
 	_ "pubcast/internal/bilibili"
+	_ "pubcast/internal/channels"
 	_ "pubcast/internal/douyin"
 	"pubcast/internal/platform"
 	_ "pubcast/internal/wechat"
@@ -15,7 +16,7 @@ import (
 )
 
 func SupportedPlatforms() []string {
-	return []string{platform.Bilibili, platform.Xiaohongshu, platform.Douyin, platform.Wechat}
+	return []string{platform.Bilibili, platform.Xiaohongshu, platform.Douyin, platform.Wechat, platform.Channels}
 }
 
 func Login(platformName, accountName, cookie, cdpURL, proxy string) error {

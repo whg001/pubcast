@@ -13,6 +13,7 @@ const (
 	Xiaohongshu = "xiaohongshu"
 	Douyin      = "douyin"
 	Wechat      = "wechat"
+	Channels    = "channels"
 )
 
 type MediaType string
@@ -160,6 +161,8 @@ func Normalize(name string) string {
 		return Douyin
 	case "wx", "mp", "wechat", "wechat_mp", "weixin", "公众号", "微信公众号":
 		return Wechat
+	case "channels", "channel", "shipinhao", "sph", "wxvideo", "wechat_video", "wechat_channels", "视频号", "微信视频号":
+		return Channels
 	default:
 		return strings.ToLower(strings.TrimSpace(name))
 	}

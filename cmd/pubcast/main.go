@@ -44,14 +44,14 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `pubcast — 多平台内容自动发布工具（B 站 / 小红书 / 抖音 / 微信公众号）
+	fmt.Fprintf(os.Stderr, `pubcast — 多平台内容自动发布工具（B 站 / 小红书 / 抖音 / 微信公众号 / 微信视频号）
 
-  pubcast login       --platform bilibili|xiaohongshu|douyin|wechat [--account default] [--cdp URL]
-  pubcast check       [--platform all|bilibili,xiaohongshu,douyin,wechat] [--account default]
-  pubcast posts       [--platform xiaohongshu,douyin,wechat] [--limit 30]
+  pubcast login       --platform bilibili|xiaohongshu|douyin|wechat|channels [--account default] [--cdp URL]
+  pubcast check       [--platform all|bilibili,xiaohongshu,douyin,wechat,channels] [--account default]
+  pubcast posts       [--platform xiaohongshu,douyin,wechat,channels] [--limit 30]
   pubcast collections [--platform bilibili] [--account default]
   pubcast preview     --dir DIR | --file FILE [--platform wechat]
-  pubcast upload      --dir DIR | --file FILE --platform bilibili,xiaohongshu,douyin,wechat [--mode publish|schedule|draft]
+  pubcast upload      --dir DIR | --file FILE --platform bilibili,xiaohongshu,douyin,wechat,channels [--mode publish|schedule|draft]
   pubcast serve       [--listen 127.0.0.1:8787]
   pubcast mcp         (启动 stdio MCP Server，供 Cursor / Claude / AI Agent 调用)
 
@@ -61,7 +61,7 @@ func usage() {
 
 func runLogin(args []string) int {
 	fs := flag.NewFlagSet("login", flag.ExitOnError)
-	plat := fs.String("platform", app.PlatformBilibili, "平台: bilibili, xiaohongshu(xhs), douyin(dy), wechat(wx/mp)")
+	plat := fs.String("platform", app.PlatformBilibili, "平台: bilibili, xiaohongshu(xhs), douyin(dy), wechat(wx/mp), channels(sph/视频号)")
 	account := fs.String("account", "default", "账号别名")
 	cookie := fs.String("cookie", "", "B 站账号文件路径（可选）")
 	cdp := fs.String("cdp", "", "可选：本机 Chrome 远程调试地址，如 http://127.0.0.1:9222")
@@ -77,7 +77,7 @@ func runLogin(args []string) int {
 
 func runCheck(args []string) int {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
-	plat := fs.String("platform", "all", "平台列表，如 all 或 xiaohongshu,douyin,wechat")
+	plat := fs.String("platform", "all", "平台列表，如 all 或 xiaohongshu,douyin,wechat,channels")
 	account := fs.String("account", "default", "账号别名")
 	cookie := fs.String("cookie", "", "B 站账号文件路径（可选）")
 	cdp := fs.String("cdp", "", "可选：本机 Chrome 远程调试地址")
@@ -89,7 +89,7 @@ func runCheck(args []string) int {
 
 func runPosts(args []string) int {
 	fs := flag.NewFlagSet("posts", flag.ExitOnError)
-	plat := fs.String("platform", "xiaohongshu,douyin,wechat", "平台列表，如 xiaohongshu,douyin,wechat")
+	plat := fs.String("platform", "xiaohongshu,douyin,wechat,channels", "平台列表，如 xiaohongshu,douyin,wechat,channels")
 	account := fs.String("account", "default", "账号别名")
 	cookie := fs.String("cookie", "", "账号文件")
 	cdp := fs.String("cdp", "", "可选：本机 Chrome 远程调试地址")
@@ -191,7 +191,7 @@ func parseUploadFlags(name string, args []string) (app.UploadRequest, error) {
 	fs.SetOutput(os.Stderr)
 	var req app.UploadRequest
 	var imagesCSV string
-	fs.StringVar(&req.Platform, "platform", "", "平台（支持逗号分隔多发）：bilibili,xiaohongshu,douyin,wechat")
+	fs.StringVar(&req.Platform, "platform", "", "平台（支持逗号分隔多发）：bilibili,xiaohongshu,douyin,wechat,channels")
 	fs.StringVar(&req.Account, "account", "", "账号别名，默认 default")
 	fs.StringVar(&req.Dir, "dir", "", "素材目录（视频、图文或文章）")
 	fs.StringVar(&req.File, "file", "", "单个视频、图片或文章文件(.md/.html)")
@@ -215,13 +215,13 @@ func parseUploadFlags(name string, args []string) (app.UploadRequest, error) {
 	fs.StringVar(&req.ScheduleTime, "schedule-time", "", "定时发布时间，如 \"2026-12-05 18:00\"")
 	fs.StringVar(&req.Visibility, "visibility", "", "可见性: public | private | friends")
 	fs.BoolVar(&req.AIGenerated, "ai-generated", false, "勾选 AI 生成内容声明")
-	fs.BoolVar(&req.Original, "original", false, "勾选原创声明（小红书/公众号）")
-	fs.StringVar(&req.POI, "poi", "", "地点打卡 POI（小红书/抖音）")
+	fs.BoolVar(&req.Original, "original", false, "勾选原创声明（小红书/公众号/视频号）")
+	fs.StringVar(&req.POI, "poi", "", "地点打卡 POI（小红书/抖音/视频号）")
 	fs.Int64Var(&req.Tid, "tid", 0, "B 站分区")
 	fs.Int64Var(&req.Copyright, "copyright", 0, "B 站 1原创 2转载")
-	fs.StringVar(&req.Source, "source", "", "B 站转载来源 / 公众号原文链接")
+	fs.StringVar(&req.Source, "source", "", "B 站转载来源 / 公众号原文链接 / 视频号扩展链接")
 	fs.Int64Var(&req.CollectionID, "collection-id", 0, "B 站合集 id")
-	fs.StringVar(&req.CollectionName, "collection-name", "", "抖音合集名称")
+	fs.StringVar(&req.CollectionName, "collection-name", "", "抖音/视频号合集名称")
 	fs.Int64Var(&req.NoDisturbance, "no-disturbance", 0, "B 站 1 不推送")
 	fs.StringVar(&req.SubmitAPI, "submit-api", "", "B 站提交接口: auto(默认先web后app) | web | app")
 	fs.Int64Var(&req.DTime, "dtime", 0, "预约 unix 秒")

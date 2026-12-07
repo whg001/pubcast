@@ -7,6 +7,7 @@ const (
 	PlatformXiaohongshu = platform.Xiaohongshu
 	PlatformDouyin      = platform.Douyin
 	PlatformWechat      = platform.Wechat
+	PlatformChannels    = platform.Channels
 	DefaultTid          = int64(183)
 	DefaultTag          = "影视剪辑"
 	DefaultThreads      = 4
@@ -14,7 +15,7 @@ const (
 )
 
 type UploadRequest struct {
-	Platform        string   `json:"platform,omitempty"` // single or comma-separated: bilibili,xiaohongshu,douyin,wechat
+	Platform        string   `json:"platform,omitempty"` // single or comma-separated: bilibili,xiaohongshu,douyin,wechat,channels
 	Account         string   `json:"account,omitempty"`  // multi-account name, default "default"
 	Dir             string   `json:"dir,omitempty"`
 	File            string   `json:"file,omitempty"`

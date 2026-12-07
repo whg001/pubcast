@@ -1,10 +1,10 @@
 # pubcast
 
-纯 Go 单二进制多平台内容自动发布工具，目前支持 **B 站（视频）**、**小红书（视频/图文）**、**抖音（视频/图文）**、**微信公众号（Markdown/HTML 长文 & 贴图图片消息，适配个人订阅号）**。
+纯 Go 单二进制多平台内容自动发布工具，目前支持 **B 站（视频）**、**小红书（视频/图文）**、**抖音（视频/图文）**、**微信公众号（Markdown/HTML 长文 & 贴图图片消息，适配个人订阅号）**、**微信视频号（视频）**。
 
 ## 特性
 
-- **一稿多发**：`--platform bilibili,xiaohongshu,douyin` 一次分发，支持按平台在 `upload.json` 中独立覆盖标题、文案、POI、合集与模式。
+- **一稿多发**：`--platform bilibili,xiaohongshu,douyin,channels` 一次分发，支持按平台在 `upload.json` 中独立覆盖标题、文案、POI、合集与模式。
 - **全场景发布**：支持视频、图文与公众号长文（`.md`/`.html`），自定义封面、`#话题` 联想绑定、定时发布、**存草稿箱（`--mode draft`）**、AI 生成内容声明、原创声明、可见性设置。
 - **微信公众号（个人订阅号）原生兼容**：
   - 自动解析 Obsidian / Web Clipper 风格 YAML Frontmatter（`title`、`author`、`digest`/`summary`、`cover`、`source`、`tags`、`original`）。
@@ -12,6 +12,10 @@
   - 自动将本地相对路径图片上传转存至微信图床（`mmbiz.qpic.cn`），并将文内非微信外链转为文末「参考链接」脚注。
   - 支持**贴图（图片消息 / 小绿书）**：支持 1～20 张图片批量上传（推荐 3:4 竖图）、标题（选填，≤ 20 字）、纯文本多段描述（≤ 1000 字，自动保留换行并追加 `#标签`），支持通过 `--source` 绑定底部「内容链接」（传已发表文章标题关键词自动搜索选中，或传公众号文章 URL 直接填入）。
   - 支持 `draft`（草稿箱）、`schedule`（定时发表，5 分钟 ~ 7 天）与 `publish`（直接发表），遇到微信扫码确认时自动挂起等待人工扫码后继续。
+- **微信视频号（`channels`）视频发布支持**：
+  - 平台别名支持 `channels` / `shipinhao` / `sph` / `wxvideo` / `视频号` / `微信视频号`，通过视频号助手（`channels.weixin.qq.com`）微信扫码一次持久化登录。
+  - 原生穿透 `<wujie-app>` 微前端 Shadow DOM，支持视频上传与转码等待、视频描述（≤ 1000 字）与 `#话题` 联想绑定、短标题自动规范化（6~16 字清理与截断）、自定义封面、位置 POI、合集、原创声明（`--original`）、扩展链接（`--source`）。
+  - 支持 `draft`（保存草稿）、`schedule`（定时发表，1 小时 ~ 30 天）与 `publish`（直接发表），并支持 `pubcast posts --platform channels` 查询作品列表。
 - **双模式防风控浏览器驱动**（纯 Go `go-rod`）：
   - 默认按 `~/.config/pubcast/profiles/<platform>/<account>/` 持久化隔离 Chrome Profile，扫码一次长期有效。
   - 支持 `--cdp http://127.0.0.1:9222` 直接接管本机已登录的 Chrome 或指纹浏览器。
@@ -21,11 +25,12 @@
 ## 快速开始
 
 ```bash
-# 1. 登录各平台（B 站终端扫码，小红书/抖音/公众号打开浏览器扫码）
+# 1. 登录各平台（B 站终端扫码，小红书/抖音/公众号/视频号打开浏览器扫码）
 go run ./cmd/pubcast login --platform bilibili
 go run ./cmd/pubcast login --platform xiaohongshu
 go run ./cmd/pubcast login --platform douyin
 go run ./cmd/pubcast login --platform wechat
+go run ./cmd/pubcast login --platform channels
 
 # 2. 预检登录态
 go run ./cmd/pubcast check --platform all
@@ -35,8 +40,29 @@ go run ./cmd/pubcast preview --dir /path/to/videos
 go run ./cmd/pubcast preview --file /path/to/article.md --platform wechat
 
 # 4. 发布（强烈建议先用 --mode draft 存草稿验证）
-go run ./cmd/pubcast upload --dir /path/to/videos --platform xiaohongshu,douyin --mode draft
+go run ./cmd/pubcast upload --dir /path/to/videos --platform xiaohongshu,douyin,channels --mode draft
+go run ./cmd/pubcast upload --file /path/to/video.mp4 --platform channels --title "视频号短标题示例" --desc "视频描述文案" --tag "AI工具,效率" --mode draft
 go run ./cmd/pubcast upload --dir /path/to/videos --platform bilibili --collection-id 123
+
+# 微信视频号视频发布示例（草稿 / 定时发表 / 原创声明 + 合集）
+go run ./cmd/pubcast upload \
+  --platform channels \
+  --file /path/to/video.mp4 \
+  --title "视频号短标题示例" \
+  --desc "视频描述文案" \
+  --tag "AI工具,效率" \
+  --original \
+  --mode draft \
+  --headless
+
+go run ./cmd/pubcast upload \
+  --platform channels \
+  --file /path/to/video.mp4 \
+  --title "视频号定时发表示例" \
+  --desc "视频描述文案" \
+  --mode schedule \
+  --schedule-time "2026-12-08 18:00" \
+  --headless
 
 # 微信公众号长文发布示例（草稿 / 定时发表 / 直接发表）
 go run ./cmd/pubcast upload --file /path/to/article.md --platform wechat --mode draft --theme tech

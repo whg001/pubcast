@@ -132,7 +132,7 @@ func toolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "list_platforms",
-			"description": "列出当前支持自动发布的内容平台（B站、小红书、抖音、微信公众号）及能力说明",
+			"description": "列出当前支持自动发布的内容平台（B站、小红书、抖音、微信公众号、微信视频号）及能力说明",
 			"inputSchema": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{},
@@ -140,11 +140,11 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "check_auth",
-			"description": "检查指定平台账号的登录态是否有效（支持 bilibili, xiaohongshu, douyin, wechat 或 all）",
+			"description": "检查指定平台账号的登录态是否有效（支持 bilibili, xiaohongshu, douyin, wechat, channels 或 all）",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"platform": map[string]any{"type": "string", "description": "平台名或逗号分隔列表，如 xiaohongshu,douyin,wechat 或 all"},
+					"platform": map[string]any{"type": "string", "description": "平台名或逗号分隔列表，如 xiaohongshu,douyin,wechat,channels 或 all"},
 					"account":  map[string]any{"type": "string", "description": "账号别名，默认 default"},
 					"cdp_url":  map[string]any{"type": "string", "description": "可选：已开启远程调试的本机 Chrome CDP 地址"},
 				},
@@ -166,11 +166,11 @@ func toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "publish_content",
-			"description": "发布视频、图文或长文到 B 站、小红书、抖音、微信公众号（支持草稿、定时发表、直接发表、Markdown 自动排版与本地图片转存）",
+			"description": "发布视频、图文或长文到 B 站、小红书、抖音、微信公众号、微信视频号（支持草稿、定时发表、直接发表、Markdown 自动排版与本地图片转存）",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"platform":        map[string]any{"type": "string", "description": "单个或多个平台，如 xiaohongshu,douyin 或 wechat"},
+					"platform":        map[string]any{"type": "string", "description": "单个或多个平台，如 xiaohongshu,douyin,channels 或 wechat"},
 					"account":         map[string]any{"type": "string", "description": "账号别名，默认 default"},
 					"dir":             map[string]any{"type": "string", "description": "素材目录"},
 					"file":            map[string]any{"type": "string", "description": "单个视频、图片或文章文件(.md/.html)"},
